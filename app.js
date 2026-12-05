@@ -7,11 +7,17 @@ const tempo = document.querySelector("#tempo");
 const tempoValue = document.querySelector("#tempoValue");
 const progressBar = document.querySelector("#progressBar");
 const exerciseNumber = document.querySelector("#exerciseNumber");
+const scoreTitle = document.querySelector("#scoreTitle");
+const rightHandLegend = document.querySelector("#rightHandLegend");
+const leftHandLegend = document.querySelector("#leftHandLegend");
 const chordOptions = document.querySelector("#chordOptions");
 const chordSelectionStatus = document.querySelector("#chordSelectionStatus");
 
 const MIN_NOTE = 60; // C4
 const MAX_NOTE = 84; // C6
+const MAX_MELODY_INTERVAL = 5; // Perfect fourth, in semitones
+const naturalPitches = [0, 2, 4, 5, 7, 9, 11];
+const accidentals = ["𝄫", "♭", "♮", "♯", "𝄪"];
 const melodyPool = [60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84];
 const roots = [
   { name: "C", midi: 0 }, { name: "C♯", midi: 1 }, { name: "D", midi: 2 },
@@ -45,14 +51,17 @@ let phrase = [];
 let runNumber = 1;
 let timers = [];
 let audioContext;
+const activeOscillators = new Set();
 
 function randomItem(items) { return items[Math.floor(Math.random() * items.length)]; }
 
 function createPhrase(availableChords) {
-  let previous = randomItem(melodyPool);
+  let previous;
   return Array.from({ length: 16 }, (_, index) => {
-    const nearby = melodyPool.filter(note => Math.abs(note - previous) <= 5);
-    const melody = index % 4 === 0 ? randomItem(melodyPool) : randomItem(nearby);
+    const candidatesForMelody = index === 0
+      ? melodyPool
+      : melodyPool.filter(note => Math.abs(note - previous) <= MAX_MELODY_INTERVAL);
+    const melody = randomItem(candidatesForMelody);
     previous = melody;
     const currentChord = randomItem(availableChords);
     const candidates = [];
@@ -67,6 +76,31 @@ function createPhrase(availableChords) {
   });
 }
 
+function createChordPhrase(availableChords, inversion) {
+  return Array.from({ length: 16 }, () => {
+    const { name, tones } = randomItem(availableChords);
+    const rootStep = "CDEFGAB".indexOf(name[0]);
+    // Place the lowest candidate in the octave starting at C4.
+    const lowestOctave = Math.floor(tones[inversion] / 12);
+    const candidates = tones.map((_, position) => {
+      const degree = (position + inversion) % tones.length;
+      const octave = Number(degree < inversion) - lowestOctave;
+      const midi = MIN_NOTE + tones[degree] + octave * 12;
+      // Keep the letter for each chord degree, including flats and double sharps.
+      const step = rootStep + degree * 2 + octave * 7;
+      const letter = (step % 7 + 7) % 7;
+      const naturalMidi = MIN_NOTE + Math.floor(step / 7) * 12 + naturalPitches[letter];
+      return { midi, step, accidental: midi - naturalMidi };
+    });
+    const noteCount = randomItem([2, 3]);
+    const voicing = Array.from({ length: noteCount }, () => {
+      const index = Math.floor(Math.random() * candidates.length);
+      return candidates.splice(index, 1)[0];
+    }).sort((a, b) => a.midi - b.midi);
+    return { chord: name, voicing };
+  });
+}
+
 function svgElement(tag, attrs = {}, text = "") {
   const element = document.createElementNS(NS, tag);
   Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, value));
@@ -75,36 +109,70 @@ function svgElement(tag, attrs = {}, text = "") {
 }
 
 function noteY(midi) {
-  const diatonic = { 0: 0, 2: 1, 4: 2, 5: 3, 7: 4, 9: 5, 11: 6 };
   const octave = Math.floor(midi / 12) - 5;
   const pc = midi % 12;
-  const naturalPc = [0, 2, 4, 5, 7, 9, 11].filter(value => value <= pc).at(-1) ?? 0;
-  const step = octave * 7 + diatonic[naturalPc];
+  const letter = naturalPitches.findLastIndex(pitch => pitch <= pc);
+  return staffY(octave * 7 + letter);
+}
+
+function staffY(step) {
   return 188 - step * 7;
 }
 
-function drawNote(x, midi, color, stemUp = true) {
+function drawLedgerLines(x, top, bottom, color) {
+  for (let y = 188; y <= bottom; y += 14) {
+    score.append(svgElement("line", { x1: x - 11, y1: y, x2: x + 11, y2: y, stroke: color, "stroke-width": .85 }));
+  }
+  for (let y = 104; y >= top; y -= 14) {
+    score.append(svgElement("line", { x1: x - 11, y1: y, x2: x + 11, y2: y, stroke: color, "stroke-width": .85 }));
+  }
+}
+
+function drawNotehead(x, y, color) {
+  score.append(svgElement("ellipse", { cx: x, cy: y, rx: 7.5, ry: 5.2, fill: color, transform: `rotate(-18 ${x} ${y})` }));
+}
+
+function drawStem(x, top, bottom, color, stemUp) {
+  const stemX = stemUp ? x + 6 : x - 6;
+  score.append(svgElement("line", { x1: stemX, y1: stemUp ? bottom : top, x2: stemX, y2: stemUp ? top - 35 : bottom + 35, stroke: color, "stroke-width": 1.6 }));
+}
+
+function drawNote(x, midi, color, stemUp) {
   const y = noteY(midi);
   const pc = midi % 12;
-  if (y > 181) {
-    for (let ledgerY = 188; ledgerY <= y + 2; ledgerY += 14) {
-      score.append(svgElement("line", { x1: x - 11, y1: ledgerY, x2: x + 11, y2: ledgerY, stroke: color, "stroke-width": .85 }));
-    }
-  }
-  if (y < 111) {
-    for (let ledgerY = 104; ledgerY >= y - 2; ledgerY -= 14) {
-      score.append(svgElement("line", { x1: x - 11, y1: ledgerY, x2: x + 11, y2: ledgerY, stroke: color, "stroke-width": .85 }));
-    }
-  }
+  drawLedgerLines(x, y, y, color);
   if ([1, 3, 6, 8, 10].includes(pc)) {
     score.append(svgElement("text", { x: x - 15, y: y + 5, fill: color, "font-size": 16, "font-family": "serif" }, "♯"));
   }
-  score.append(svgElement("ellipse", { cx: x, cy: y, rx: 7.5, ry: 5.2, fill: color, transform: `rotate(-18 ${x} ${y})` }));
-  const stemX = stemUp ? x + 6 : x - 6;
-  score.append(svgElement("line", { x1: stemX, y1: y, x2: stemX, y2: stemUp ? y - 35 : y + 35, stroke: color, "stroke-width": 1.6 }));
+  drawNotehead(x, y, color);
+  drawStem(x, y, y, color, stemUp);
 }
 
-function renderScore() {
+function drawChord(x, voicing, measureAccidentals) {
+  const color = "#1e2925";
+  const top = staffY(voicing.at(-1).step);
+  const bottom = staffY(voicing[0].step);
+  drawLedgerLines(x, top, bottom, color);
+  let lastAccidentalY = Infinity;
+  let accidentalColumn = 0;
+  for (const { step, accidental } of voicing) {
+    const y = staffY(step);
+    if ((measureAccidentals.get(step) ?? 0) !== accidental) {
+      accidentalColumn = lastAccidentalY - y < 21 ? 1 - accidentalColumn : 0;
+      score.append(svgElement("text", { x: x - 12 - 12 * accidentalColumn, y: y + 5, fill: color, "font-size": 16, "text-anchor": "end" }, accidentals[accidental + 2]));
+      measureAccidentals.set(step, accidental);
+      lastAccidentalY = y;
+    }
+    drawNotehead(x, y, color);
+  }
+  drawStem(x, top, bottom, color, (top + bottom) / 2 > staffY(6));
+}
+
+function renderScore(practice) {
+  const chordPractice = practice.value !== "melody";
+  scoreTitle.textContent = chordPractice ? `右手コード弾き · ${practice.labels[0].textContent.trim()}` : "4 bars improvisation";
+  rightHandLegend.textContent = chordPractice ? "右手のコード構成音" : "メロディー";
+  leftHandLegend.hidden = chordPractice;
   score.replaceChildren();
   score.append(svgElement("rect", { width: 1160, height: 330, fill: "#fffdf8" }));
   score.append(svgElement("text", { x: 25, y: 43, fill: "#718f79", "font-size": 10, "font-weight": 700, "letter-spacing": 2 }, "MODERATO · 4/4"));
@@ -116,25 +184,34 @@ function renderScore() {
   score.append(svgElement("text", { x: 86, y: 141, fill: "#1e2925", "font-size": 28, "font-family": "serif", "text-anchor": "middle" }, "4"));
   score.append(svgElement("text", { x: 86, y: 170, fill: "#1e2925", "font-size": 28, "font-family": "serif", "text-anchor": "middle" }, "4"));
 
+  const measureAccidentals = new Map();
   phrase.forEach((note, index) => {
     const x = 137.7 + index * 62.8;
     score.append(svgElement("line", { x1: x, y1: 99, x2: x, y2: 189, stroke: "#d7d2c7", "stroke-width": .55, "stroke-dasharray": "2 4" }));
     score.append(svgElement("text", { x, y: 80, fill: "#1e2925", "font-size": 12, "font-weight": 600, "text-anchor": "middle", "font-family": "Noto Sans JP, sans-serif" }, note.chord));
-    drawNote(x, note.melody, "#1e2925", true);
-    drawNote(x, note.harmony, "#718f79", false);
+    if (chordPractice) {
+      drawChord(x, note.voicing, measureAccidentals);
+    } else {
+      drawNote(x, note.melody, "#1e2925", true);
+      drawNote(x, note.harmony, "#718f79", false);
+    }
     if ((index + 1) % 4 === 0) {
+      measureAccidentals.clear();
       const barX = x + 31.4;
       score.append(svgElement("line", { x1: barX, y1: staffStart, x2: barX, y2: staffStart + 56, stroke: "#1e2925", "stroke-width": index === 15 ? 3 : 1.4 }));
       score.append(svgElement("text", { x: barX - 8, y: 228, fill: "#9b9e98", "font-size": 9, "text-anchor": "end" }, String((index + 1) / 4)));
     }
   });
-  score.append(svgElement("text", { x: 28, y: 292, fill: "#68716c", "font-size": 11 }, "右手：メロディー　　左手：グリーンのコード構成音"));
+  const playingDirections = chordPractice ? "右手：各拍に表示された2〜3音を同時に弾く" : "右手：メロディー　　左手：グリーンのコード構成音";
+  score.append(svgElement("text", { x: 28, y: 292, fill: "#68716c", "font-size": 11 }, playingDirections));
   score.append(svgElement("line", { x1: 28, y1: 307, x2: 1132, y2: 307, stroke: "#d7d2c7" }));
 }
 
 function stopPlayback() {
   timers.forEach(clearTimeout);
   timers = [];
+  for (const oscillator of activeOscillators) oscillator.stop();
+  activeOscillators.clear();
   playLabel.textContent = "お手本を聴く";
   playButton.querySelector("span").textContent = "▶";
   progressBar.style.width = "0";
@@ -149,6 +226,8 @@ function playTone(midi, start, duration, gainValue) {
   gain.gain.linearRampToValueAtTime(gainValue, start + .015);
   gain.gain.exponentialRampToValueAtTime(.001, start + duration);
   oscillator.connect(gain).connect(audioContext.destination);
+  activeOscillators.add(oscillator);
+  oscillator.addEventListener("ended", () => activeOscillators.delete(oscillator), { once: true });
   oscillator.start(start);
   oscillator.stop(start + duration);
 }
@@ -159,8 +238,14 @@ function togglePlayback() {
   const beat = 60 / Number(tempo.value);
   const now = audioContext.currentTime + .05;
   phrase.forEach((note, index) => {
-    playTone(note.melody, now + index * beat, beat * .82, .08);
-    playTone(note.harmony, now + index * beat, beat * .82, .045);
+    const start = now + index * beat;
+    const duration = beat * .82;
+    if (note.voicing) {
+      for (const { midi } of note.voicing) playTone(midi, start, duration, .035);
+    } else {
+      playTone(note.melody, start, duration, .08);
+      playTone(note.harmony, start, duration, .045);
+    }
     timers.push(setTimeout(() => { progressBar.style.width = `${((index + 1) / phrase.length) * 100}%`; }, index * beat * 1000));
   });
   timers.push(setTimeout(stopPlayback, phrase.length * beat * 1000 + 100));
@@ -171,11 +256,12 @@ function togglePlayback() {
 function regenerate() {
   const availableChords = chordChoices.filter(({ checkbox }) => checkbox.checked);
   if (!availableChords.length) return;
+  const practice = document.querySelector('input[name="practice"]:checked');
   stopPlayback();
-  phrase = createPhrase(availableChords);
+  phrase = practice.value === "melody" ? createPhrase(availableChords) : createChordPhrase(availableChords, Number(practice.value));
   exerciseNumber.textContent = String(runNumber).padStart(2, "0");
   runNumber += 1;
-  renderScore();
+  renderScore(practice);
 }
 
 function updateChordSelection() {
@@ -196,8 +282,7 @@ generateButton.addEventListener("click", regenerate);
 playButton.addEventListener("click", togglePlayback);
 tempo.addEventListener("input", () => { tempoValue.textContent = `${tempo.value} BPM`; });
 document.addEventListener("keydown", event => {
-  if (event.target.matches("input")) return;
-  if (event.code === "Space" && !event.target.closest(".chord-actions")) { event.preventDefault(); togglePlayback(); }
+  if (event.code === "Space" && !event.target.closest("input, .chord-actions")) { event.preventDefault(); togglePlayback(); }
   if (event.key.toLowerCase() === "r") regenerate();
 });
 

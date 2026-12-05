@@ -41,6 +41,17 @@
           </div>
           <div class="score-meta"><span>4/4</span><span>Quarter notes</span><span>7th chords</span></div>
         </div>
+        <fieldset class="chord-selection practice-options">
+          <legend>練習モード</legend>
+          <label><input type="radio" name="practice" value="melody" checked /> メロディー練習</label>
+          <div class="inversion-options" role="group" aria-labelledby="rightHandLabel">
+            <span id="rightHandLabel">右手コード弾き</span>
+            <label><input type="radio" name="practice" value="0" /> 基本形</label>
+            <label><input type="radio" name="practice" value="1" /> 第1転回形</label>
+            <label><input type="radio" name="practice" value="2" /> 第2転回形</label>
+            <label><input type="radio" name="practice" value="3" /> 第3転回形</label>
+          </div>
+        </fieldset>
         <fieldset class="chord-selection">
           <legend>譜面生成に使うコード</legend>
           <div class="chord-actions">
@@ -55,9 +66,9 @@
         </div>
         <div class="play-progress" aria-hidden="true"><span id="progressBar"></span></div>
         <div class="legend">
-          <span><i class="dot melody-dot"></i>メロディー</span>
-          <span><i class="dot harmony-dot"></i>コード構成音</span>
-          <span>各コードは 1拍ごとに変化します</span>
+          <span><i class="dot melody-dot"></i><span id="rightHandLegend">メロディー</span></span>
+          <span id="leftHandLegend"><i class="dot harmony-dot"></i>コード構成音</span>
+          <span>1拍につき1コード</span>
         </div>
       </section>
 
