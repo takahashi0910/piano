@@ -92,11 +92,13 @@ function createChordPhrase(availableChords, inversion) {
       const naturalMidi = MIN_NOTE + Math.floor(step / 7) * 12 + naturalPitches[letter];
       return { midi, step, accidental: midi - naturalMidi };
     });
-    const noteCount = randomItem([2, 3]);
-    const voicing = Array.from({ length: noteCount }, () => {
+    const highestNote = candidates.pop();
+    const additionalNoteCount = randomItem([1, 2]);
+    const voicing = Array.from({ length: additionalNoteCount }, () => {
       const index = Math.floor(Math.random() * candidates.length);
       return candidates.splice(index, 1)[0];
     }).sort((a, b) => a.midi - b.midi);
+    voicing.push(highestNote);
     return { chord: name, voicing };
   });
 }
@@ -202,7 +204,7 @@ function renderScore(practice) {
       score.append(svgElement("text", { x: barX - 8, y: 228, fill: "#9b9e98", "font-size": 9, "text-anchor": "end" }, String((index + 1) / 4)));
     }
   });
-  const playingDirections = chordPractice ? "右手：各拍に表示された2〜3音を同時に弾く" : "右手：メロディー　　左手：グリーンのコード構成音";
+  const playingDirections = chordPractice ? "右手：転回形の最高音と、選ばれた下の1〜2音を同時に弾く" : "右手：メロディー　　左手：グリーンのコード構成音";
   score.append(svgElement("text", { x: 28, y: 292, fill: "#68716c", "font-size": 11 }, playingDirections));
   score.append(svgElement("line", { x1: 28, y1: 307, x2: 1132, y2: 307, stroke: "#d7d2c7" }));
 }
