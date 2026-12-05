@@ -7,6 +7,8 @@ const tempo = document.querySelector("#tempo");
 const tempoValue = document.querySelector("#tempoValue");
 const progressBar = document.querySelector("#progressBar");
 const exerciseNumber = document.querySelector("#exerciseNumber");
+const chordOptions = document.querySelector("#chordOptions");
+const chordSelectionStatus = document.querySelector("#chordSelectionStatus");
 
 const MIN_NOTE = 60; // C4
 const MAX_NOTE = 84; // C6
@@ -21,7 +23,24 @@ const chordQualities = [
   { suffix: "7", intervals: [0, 4, 7, 10] },
   { suffix: "M7", intervals: [0, 4, 7, 11] },
   { suffix: "m7", intervals: [0, 3, 7, 10] },
+  { suffix: "mM7", intervals: [0, 3, 7, 11] },
 ];
+const chordChoices = [];
+for (const root of roots) {
+  const group = document.createElement("div");
+  group.className = "chord-options-group";
+  for (const { suffix, intervals } of chordQualities) {
+    const name = `${root.name}${suffix}`;
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = true;
+    chordChoices.push({ name, tones: intervals.map(interval => root.midi + interval), checkbox });
+    label.append(checkbox, name);
+    group.append(label);
+  }
+  chordOptions.append(group);
+}
 let phrase = [];
 let runNumber = 1;
 let timers = [];
@@ -29,18 +48,13 @@ let audioContext;
 
 function randomItem(items) { return items[Math.floor(Math.random() * items.length)]; }
 
-function createPhrase() {
+function createPhrase(availableChords) {
   let previous = randomItem(melodyPool);
   return Array.from({ length: 16 }, (_, index) => {
     const nearby = melodyPool.filter(note => Math.abs(note - previous) <= 5);
     const melody = index % 4 === 0 ? randomItem(melodyPool) : randomItem(nearby);
     previous = melody;
-    const root = randomItem(roots);
-    const quality = randomItem(chordQualities);
-    const currentChord = {
-      name: `${root.name}${quality.suffix}`,
-      tones: quality.intervals.map(interval => root.midi + interval),
-    };
+    const currentChord = randomItem(availableChords);
     const candidates = [];
     const lowestCandidate = Math.max(MIN_NOTE, melody - 12);
     const highestCandidate = Math.min(MAX_NOTE, melody + 12);
@@ -155,19 +169,35 @@ function togglePlayback() {
 }
 
 function regenerate() {
+  const availableChords = chordChoices.filter(({ checkbox }) => checkbox.checked);
+  if (!availableChords.length) return;
   stopPlayback();
-  phrase = createPhrase();
+  phrase = createPhrase(availableChords);
   exerciseNumber.textContent = String(runNumber).padStart(2, "0");
   runNumber += 1;
   renderScore();
 }
 
+function updateChordSelection() {
+  const hasSelection = chordChoices.some(({ checkbox }) => checkbox.checked);
+  generateButton.disabled = !hasSelection;
+  chordSelectionStatus.textContent = hasSelection ? "" : "譜面を生成するには、コードを1つ以上選択してください。";
+}
+
+function setAllChords(checked) {
+  for (const { checkbox } of chordChoices) checkbox.checked = checked;
+  updateChordSelection();
+}
+
+chordOptions.addEventListener("change", updateChordSelection);
+document.querySelector("#selectAllChords").addEventListener("click", () => setAllChords(true));
+document.querySelector("#clearAllChords").addEventListener("click", () => setAllChords(false));
 generateButton.addEventListener("click", regenerate);
 playButton.addEventListener("click", togglePlayback);
 tempo.addEventListener("input", () => { tempoValue.textContent = `${tempo.value} BPM`; });
 document.addEventListener("keydown", event => {
   if (event.target.matches("input")) return;
-  if (event.code === "Space") { event.preventDefault(); togglePlayback(); }
+  if (event.code === "Space" && !event.target.closest(".chord-actions")) { event.preventDefault(); togglePlayback(); }
   if (event.key.toLowerCase() === "r") regenerate();
 });
 

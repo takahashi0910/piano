@@ -41,6 +41,15 @@
           </div>
           <div class="score-meta"><span>4/4</span><span>Quarter notes</span><span>7th chords</span></div>
         </div>
+        <fieldset class="chord-selection">
+          <legend>譜面生成に使うコード</legend>
+          <div class="chord-actions">
+            <button id="selectAllChords" type="button">全選択</button>
+            <button id="clearAllChords" type="button">全選択クリア</button>
+          </div>
+          <div class="chord-options" id="chordOptions"></div>
+          <p class="chord-selection-status" id="chordSelectionStatus" role="status"></p>
+        </fieldset>
         <div class="score-scroll" id="scoreScroll">
           <svg id="score" viewBox="0 0 1160 330" role="img" aria-label="自動生成された4小節のピアノ楽譜"></svg>
         </div>
